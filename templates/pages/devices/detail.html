@@ -1,0 +1,233 @@
+{{define "content"}}
+<div class="d-flex justify-content-between align-items-center mb-2">
+    <h5 class="mb-0"><i class="fas fa-server me-1"></i> {{.Device.DeviceName}}</h5>
+    <a href="/devices" class="btn btn-outline-secondary btn-sm"><i class="fas fa-arrow-left"></i> 返回列表</a>
+</div>
+
+{{if .RPCError}}
+<div class="alert alert-warning py-2 small mb-2"><i class="fas fa-exclamation-triangle me-1"></i> 实时信息拉取失败：{{.RPCError}}（已使用降级值）</div>
+{{end}}
+
+{{if .FlashOK}}<div class="alert alert-success alert-dismissible fade show py-2 small">{{.FlashOK}}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>{{end}}
+{{if .FlashErr}}<div class="alert alert-danger alert-dismissible fade show py-2 small">{{.FlashErr}}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>{{end}}
+
+{{if .Status}}
+<div class="card shadow-sm mb-3">
+    <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+        <span class="small fw-semibold">
+            <i class="fas fa-gauge-high me-1"></i> 当前状态
+            <span class="badge bg-{{statusBadge .Device.Status}} ms-1">{{if eq .Device.Status "online"}}在线{{else if eq .Device.Status "offline"}}离线{{else}}{{.Device.Status}}{{end}}</span>
+            {{if .Device.StatusReason}}<span class="small text-muted ms-1">（{{.Device.StatusReason}}）</span>{{end}}
+        </span>
+        <span class="small text-muted">{{if .Status.ReportedAt}}上报于 {{.Status.ReportedAt}}{{else}}暂无上报数据{{end}}</span>
+    </div>
+    <div class="card-body py-2">
+        <div class="row g-3 text-center mb-3">
+            <div class="col-6 col-md-3">
+                <div class="text-muted small">CPU 温度</div>
+                <div class="fs-5 fw-semibold">{{if .Status.CPUTemp}}{{.Status.CPUTemp}}<span class="small text-muted"> ℃</span>{{else}}<span class="text-muted">—</span>{{end}}</div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="text-muted small">负载（1/5/15 分钟）</div>
+                <div class="fs-6 fw-semibold pt-1">{{if .Status.Loads}}{{.Status.Loads}}{{else}}<span class="text-muted">—</span>{{end}}</div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="text-muted small">无线客户端</div>
+                <div class="fs-5 fw-semibold">{{if .Status.Clients}}{{.Status.Clients}}{{else}}<span class="text-muted">—</span>{{end}}</div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="text-muted small">运行时长</div>
+                <div class="fs-6 fw-semibold pt-1">{{if .Status.Uptime}}{{.Status.Uptime}}{{else}}<span class="text-muted">—</span>{{end}}</div>
+            </div>
+        </div>
+        <div class="row g-3">
+            <div class="col-md-6">
+                <div class="d-flex justify-content-between small mb-1">
+                    <span class="text-muted"><i class="fas fa-memory me-1"></i> 内存使用</span>
+                    <span>{{if .Status.MemText}}{{.Status.MemText}}{{else}}—{{end}}</span>
+                </div>
+                <div class="progress" style="height:8px;">
+                    <div class="progress-bar bg-primary" role="progressbar" style="width: {{.Status.MemUsedPct}}%;" aria-valuenow="{{.Status.MemUsedPct}}" aria-valuemin="0" aria-valuemax="100"></div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="d-flex justify-content-between small mb-1">
+                    <span class="text-muted"><i class="fas fa-hard-drive me-1"></i> 磁盘使用</span>
+                    <span>{{if .Status.DiskText}}{{.Status.DiskText}}{{else}}—{{end}}</span>
+                </div>
+                <div class="progress" style="height:8px;">
+                    <div class="progress-bar bg-info" role="progressbar" style="width: {{.Status.DiskUsedPct}}%;" aria-valuenow="{{.Status.DiskUsedPct}}" aria-valuemin="0" aria-valuemax="100"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{{end}}
+
+<div class="card shadow-sm mb-3">
+    <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span class="small fw-semibold"><i class="fas fa-chart-line me-1"></i> 历史趋势
+            <span class="small text-muted fw-normal ms-2" id="metric-updated"></span>
+        </span>
+        <div class="btn-group btn-group-sm" role="group" id="metric-ranges">
+            <button type="button" class="btn btn-outline-primary" data-range="realtime">实时</button>
+            <button type="button" class="btn btn-outline-primary" data-range="5m">5分钟</button>
+            <button type="button" class="btn btn-outline-primary" data-range="1h">1小时</button>
+            <button type="button" class="btn btn-outline-primary active" data-range="24h">24小时</button>
+            <button type="button" class="btn btn-outline-primary" data-range="7d">1周</button>
+            <button type="button" class="btn btn-outline-primary" data-range="30d">1个月</button>
+            <button type="button" class="btn btn-outline-primary" data-range="1y">1年</button>
+        </div>
+    </div>
+    <div class="card-body">
+        <div class="text-muted small" id="metric-loading">加载中…</div>
+        <div class="text-muted small text-center py-4" id="metric-empty" style="display:none;">
+            该时间范围暂无历史数据（设备每 60 秒上报一次，数据会随时间自动累积）
+        </div>
+        <div class="row g-3" id="metric-charts" style="display:none;">
+            <div class="col-lg-4"><div id="chart-cpu" style="height:220px;"></div></div>
+            <div class="col-lg-4"><div id="chart-storage" style="height:220px;"></div></div>
+            <div class="col-lg-4"><div id="chart-net" style="height:220px;"></div></div>
+        </div>
+    </div>
+</div>
+
+<div class="mb-3 mt-3">
+    <a href="/devices/{{.Device.DeviceID}}/wireless" class="btn btn-primary btn-sm"><i class="fas fa-wifi me-1"></i> 进入无线管理</a>
+</div>
+
+<script src="/assets/js/echarts.min.js"></script>
+<script>
+(function () {
+    var deviceID = "{{.Device.DeviceID}}";
+    var charts = {};
+    var loadingEl = document.getElementById('metric-loading');
+    var emptyEl = document.getElementById('metric-empty');
+    var chartsEl = document.getElementById('metric-charts');
+    var updatedEl = document.getElementById('metric-updated');
+    var currentRange = '24h';
+
+    if (!window.echarts) {
+        loadingEl.textContent = '图表组件加载失败';
+        return;
+    }
+
+    function baseOption(text, yName) {
+        return {
+            title: {text: text, left: 'center', textStyle: {fontSize: 12, fontWeight: 600, color: '#495057'}},
+            tooltip: {trigger: 'axis'},
+            grid: {left: 48, right: 14, top: 38, bottom: 26},
+            xAxis: {type: 'time', axisLabel: {fontSize: 10, hideOverlap: true}},
+            yAxis: {
+                type: 'value', name: yName, scale: true,
+                nameTextStyle: {fontSize: 10},
+                axisLabel: {fontSize: 10}
+            },
+            series: []
+        };
+    }
+
+    function initCharts() {
+        ['chart-cpu', 'chart-storage', 'chart-net'].forEach(function (id) {
+            if (!charts[id]) charts[id] = echarts.init(document.getElementById(id));
+        });
+    }
+
+    function render(points) {
+        loadingEl.style.display = 'none';
+        if (!points || !points.length) {
+            chartsEl.style.display = 'none';
+            emptyEl.style.display = '';
+            return;
+        }
+        emptyEl.style.display = 'none';
+        chartsEl.style.display = '';
+        initCharts();
+
+        var cpu = [], mem = [], disk = [], rx = [], tx = [];
+        points.forEach(function (p) {
+            var t = p.ts * 1000;
+            cpu.push([t, p.cpu_temp]);
+            mem.push([t, p.mem_total > 0 ? +((p.mem_total - p.mem_free) * 100 / p.mem_total).toFixed(1) : null]);
+            disk.push([t, p.disk_total > 0 ? +((p.disk_total - p.disk_free) * 100 / p.disk_total).toFixed(1) : null]);
+            rx.push([t, +(p.net_rx_rate / 1024).toFixed(1)]);
+            tx.push([t, +(p.net_tx_rate / 1024).toFixed(1)]);
+        });
+
+        var cpuOpt = baseOption('CPU 温度', '℃');
+        cpuOpt.series = [{name: 'CPU 温度', type: 'line', smooth: true, showSymbol: false, areaStyle: {opacity: 0.12}, itemStyle: {color: '#dc3545'}, data: cpu}];
+        charts['chart-cpu'].setOption(cpuOpt, true);
+
+        var stOpt = baseOption('内存 / 磁盘使用率', '%');
+        stOpt.yAxis.min = 0;
+        stOpt.yAxis.max = 100;
+        stOpt.series = [
+            {name: '内存', type: 'line', smooth: true, showSymbol: false, itemStyle: {color: '#0d6efd'}, data: mem},
+            {name: '磁盘', type: 'line', smooth: true, showSymbol: false, itemStyle: {color: '#6f42c1'}, data: disk}
+        ];
+        stOpt.legend = {top: 2, right: 4, itemWidth: 12, itemHeight: 8, textStyle: {fontSize: 10}};
+        charts['chart-storage'].setOption(stOpt, true);
+
+        var netOpt = baseOption('网络速率', 'KB/s');
+        netOpt.series = [
+            {name: '接收', type: 'line', smooth: true, showSymbol: false, itemStyle: {color: '#20c997'}, data: rx},
+            {name: '发送', type: 'line', smooth: true, showSymbol: false, itemStyle: {color: '#fd7e14'}, data: tx}
+        ];
+        netOpt.legend = {top: 2, right: 4, itemWidth: 12, itemHeight: 8, textStyle: {fontSize: 10}};
+        charts['chart-net'].setOption(netOpt, true);
+    }
+
+    // silent=true 表示后台定时刷新：不显示加载态，失败时保留现有图表
+    function load(range, silent) {
+        currentRange = range;
+        if (!silent) {
+            loadingEl.style.display = '';
+            emptyEl.style.display = 'none';
+            loadingEl.textContent = '加载中…';
+        }
+        fetch('/devices/' + encodeURIComponent(deviceID) + '/metrics?range=' + encodeURIComponent(range), {
+            headers: {'Accept': 'application/json'}
+        }).then(function (r) {
+            if (!r.ok) throw new Error('http ' + r.status);
+            return r.json();
+        }).then(function (d) {
+            render(d && d.points);
+            if (updatedEl) {
+                var t = new Date();
+                updatedEl.textContent = '更新于 ' + t.toLocaleTimeString('zh-CN', {hour12: false}) + '，30 秒自动刷新';
+            }
+        }).catch(function () {
+            if (silent) return;
+            loadingEl.style.display = 'none';
+            chartsEl.style.display = 'none';
+            emptyEl.style.display = '';
+            emptyEl.textContent = '历史指标加载失败，请稍后重试';
+        });
+    }
+
+    var group = document.getElementById('metric-ranges');
+    if (group) {
+        group.addEventListener('click', function (e) {
+            var btn = e.target.closest('button[data-range]');
+            if (!btn) return;
+            group.querySelectorAll('button').forEach(function (b) { b.classList.remove('active'); });
+            btn.classList.add('active');
+            load(btn.getAttribute('data-range'), false);
+        });
+    }
+    window.addEventListener('resize', function () {
+        Object.keys(charts).forEach(function (id) { charts[id].resize(); });
+    });
+
+    // 无刷新自动更新：每 30 秒拉取当前范围；页面隐藏时暂停，切回时立即刷新
+    setInterval(function () {
+        if (!document.hidden) load(currentRange, true);
+    }, 30000);
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) load(currentRange, true);
+    });
+
+    load('24h', false);
+})();
+</script>
+{{end}}

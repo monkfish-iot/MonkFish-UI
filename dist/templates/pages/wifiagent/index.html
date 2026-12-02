@@ -1,0 +1,1066 @@
+{{define "content"}}
+{{if .FlashOK}}<div class="alert alert-success alert-dismissible fade show py-2 small">{{.FlashOK}}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>{{end}}
+{{if .FlashErr}}<div class="alert alert-danger alert-dismissible fade show py-2 small">{{.FlashErr}}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>{{end}}
+
+<div class="card shadow-sm mb-2">
+    <div class="card-header bg-white py-2">
+        <a class="small fw-semibold text-decoration-none" data-bs-toggle="collapse" href="#waHelp" role="button" aria-expanded="false">
+            <i class="fas fa-circle-question me-1"></i> 使用说明与字段解释（点击展开/收起）
+        </a>
+    </div>
+    <div class="collapse" id="waHelp">
+        <div class="card-body small">
+            <p class="mb-2"><b>数据链路：</b>设备 wifiagent 每 60s 采集 → HTTPS 上报到 frps_helper:6999 落库 → 本页通过 7443 管理接口读取展示。<b>批次</b>是数据包，<b>事件</b>是关键状态变化，<b>缺口</b>是序号不连续（中间有数据没收到）。</p>
+            <div class="row g-3">
+                <div class="col-lg-6">
+                    <div class="fw-semibold mb-1">七个标签页</div>
+                    <ul class="mb-2 ps-3">
+                        <li><b>设备状态</b>：设备最近一次上报的序号与时间，用来判断设备是否还在上报；<b>健康</b>列由告警自动派生（绿=正常 / 黄=有 warning 告警 / 红=有 critical 告警）。</li>
+                        <li><b>批次</b>：每条上报记录，<b>需先指定设备</b>，默认只查最近 24 小时；勾选“显示数据内容”可展开 JSON 明细。</li>
+                        <li><b>事件</b>：重启、采集降级、信号复位等关键变化，<b>需先指定设备</b>，<span class="badge bg-danger">critical</span> 需重点关注。</li>
+                        <li><b>告警</b>：阈值规则自动评估产生的告警（CPU/温度/丢包/断流等），firing 需处置后标记解决。</li>
+                        <li><b>序号缺口</b>：服务端发现序号跳跃，说明有数据没收到；<b>需先指定设备</b>，确认后可标记解决。</li>
+                        <li><b>配置</b>：查看当前生效配置（表单/JSON 双视图，每项带中文说明），或在表单中修改后发布；表单未覆盖的字段发布时原样保留，也可切换 JSON 模式编辑完整配置。</li>
+                        <li><b>命令</b>：下发 scan（周边 AP 扫描）/ probe（网关、公网、DNS 探测）并查看结果。</li>
+                    </ul>
+                </div>
+                <div class="col-lg-6">
+                    <div class="fw-semibold mb-1">常用指标 ID（批次 JSON 里的 id）</div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-borderless mb-2">
+                            <tbody class="small">
+                                <tr><td class="font-monospace">A2</td><td>射频信息（信道/频宽/功率/噪声/加密）</td></tr>
+                                <tr><td class="font-monospace">A9 / A9r</td><td>SoC 温度 / 各射频温度</td></tr>
+                                <tr><td class="font-monospace">B1</td><td>hostapd 状态（SSID/BSSID/信道/airtime）</td></tr>
+                                <tr><td class="font-monospace">B3</td><td>关联终端（数量/信号/噪声/在线时长）</td></tr>
+                                <tr><td class="font-monospace">E1 / E2 / E4</td><td>CPU 利用率 / 内存与负载 / 进程 Top</td></tr>
+                                <tr><td class="font-monospace">F3 / F5</td><td>网口流量 / 上联口识别</td></tr>
+                                <tr><td class="font-monospace">F6 / F7 / F12</td><td>网关 ping / 公网 ping / DNS 探测</td></tr>
+                                <tr><td class="font-monospace">F9 / F13 / F15</td><td>DHCP 租约 / conntrack / 接口与路由</td></tr>
+                                <tr><td class="font-monospace">F18 / G10p</td><td>隧道连接数 / 回环健康面（device_healthd）</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <p class="mb-1"><b>怎么看：</b>① 先看“设备状态”的最后上报是否新鲜，点行尾「遥测」进入该设备；② 在“批次”确认设备、选择时间范围，勾选显示数据内容查指标；③ 异常看“事件”（critical）和“序号缺口”；④ 需要现场诊断时到“命令”下发 probe/scan 看结果。</p>
+            <p class="mb-0 text-muted">设备输入框支持片段搜索（输入 2 个字符以上会联想，最多返回 20 条），不会全量加载设备。注意：发布配置必须保留 <code>cloud.push_endpoint</code>，否则设备会停止上报；scan 最小间隔 10 分钟、probe 1 分钟；命令 params 仅作记录，不会进入设备命令行。</p>
+        </div>
+    </div>
+</div>
+
+<div class="toolbar-compact rounded-top border">
+    <form method="get" action="/wifiagent" class="d-flex flex-wrap align-items-center gap-2">
+        <input type="hidden" name="tab" value="{{.Tab}}">
+        <label class="form-label mb-0 small text-nowrap" for="fDev">设备</label>
+        <input id="fDev" type="text" class="form-control form-control-sm font-monospace" name="device_id"
+               list="waDeviceList" value="{{.Filters.DeviceID}}" placeholder="输入设备 ID，支持片段搜索"
+               autocomplete="off" style="width:340px;">
+        <datalist id="waDeviceList">
+            {{range .DeviceOptions}}<option value="{{.DeviceID}}"></option>{{end}}
+        </datalist>
+        {{if eq .Tab `batches`}}
+        <label class="form-label mb-0 small text-nowrap" for="fType">批次类型</label>
+        <select id="fType" class="form-select form-select-sm" name="batch_type" style="width:120px;">
+            <option value="">全部</option>
+            <option value="kpi" {{if eq .Filters.BatchType `kpi`}}selected{{end}}>kpi</option>
+            <option value="event" {{if eq .Filters.BatchType `event`}}selected{{end}}>event</option>
+        </select>
+        <label class="form-label mb-0 small text-nowrap" for="fWinB">时间范围</label>
+        <select id="fWinB" class="form-select form-select-sm" name="window" style="width:110px;">
+            <option value="1h" {{if eq .Filters.Window `1h`}}selected{{end}}>最近 1 小时</option>
+            <option value="24h" {{if eq .Filters.Window `24h`}}selected{{end}}>最近 24 小时</option>
+            <option value="7d" {{if eq .Filters.Window `7d`}}selected{{end}}>最近 7 天</option>
+            <option value="all" {{if eq .Filters.Window `all`}}selected{{end}}>全部</option>
+        </select>
+        <div class="form-check mb-0 ms-1">
+            <input class="form-check-input" type="checkbox" id="fPayload" name="include_payload" value="1"
+                   {{if .Filters.IncludePayload}}checked{{end}} onchange="this.form.submit();">
+            <label class="form-check-label small" for="fPayload">显示数据内容</label>
+        </div>
+        {{end}}
+        {{if eq .Tab `events`}}
+        <label class="form-label mb-0 small text-nowrap" for="fKey">事件键</label>
+        <input id="fKey" type="text" class="form-control form-control-sm" name="key" value="{{.Filters.EventKey}}" placeholder="如 boot / collector_degraded" style="width:220px;">
+        <label class="form-label mb-0 small text-nowrap" for="fCrit">级别</label>
+        <select id="fCrit" class="form-select form-select-sm" name="critical" style="width:110px;">
+            <option value="">全部</option>
+            <option value="true" {{if eq .Filters.Critical `true`}}selected{{end}}>critical</option>
+            <option value="false" {{if eq .Filters.Critical `false`}}selected{{end}}>非 critical</option>
+        </select>
+        <label class="form-label mb-0 small text-nowrap" for="fWinE">时间范围</label>
+        <select id="fWinE" class="form-select form-select-sm" name="window" style="width:110px;">
+            <option value="1h" {{if eq .Filters.Window `1h`}}selected{{end}}>最近 1 小时</option>
+            <option value="24h" {{if eq .Filters.Window `24h`}}selected{{end}}>最近 24 小时</option>
+            <option value="7d" {{if eq .Filters.Window `7d`}}selected{{end}}>最近 7 天</option>
+            <option value="all" {{if eq .Filters.Window `all`}}selected{{end}}>全部</option>
+        </select>
+        {{end}}
+        {{if eq .Tab `gaps`}}
+        <label class="form-label mb-0 small text-nowrap" for="fRes">状态</label>
+        <select id="fRes" class="form-select form-select-sm" name="resolved" style="width:120px;">
+            <option value="">全部</option>
+            <option value="false" {{if eq .Filters.Resolved `false`}}selected{{end}}>未解决</option>
+            <option value="true" {{if eq .Filters.Resolved `true`}}selected{{end}}>已解决</option>
+        </select>
+        {{end}}
+        {{if eq .Tab `alerts`}}
+        <label class="form-label mb-0 small text-nowrap" for="fAState">状态</label>
+        <select id="fAState" class="form-select form-select-sm" name="alert_state" style="width:110px;">
+            <option value="">全部</option>
+            <option value="firing" {{if eq .Filters.AlertState `firing`}}selected{{end}}>firing</option>
+            <option value="resolved" {{if eq .Filters.AlertState `resolved`}}selected{{end}}>resolved</option>
+        </select>
+        <label class="form-label mb-0 small text-nowrap" for="fASev">级别</label>
+        <select id="fASev" class="form-select form-select-sm" name="severity" style="width:120px;">
+            <option value="">全部</option>
+            <option value="critical" {{if eq .Filters.AlertSeverity `critical`}}selected{{end}}>critical（红）</option>
+            <option value="warning" {{if eq .Filters.AlertSeverity `warning`}}selected{{end}}>warning（黄）</option>
+        </select>
+        {{end}}
+        {{if eq .Tab `commands`}}
+        <label class="form-label mb-0 small text-nowrap" for="fKind">类型</label>
+        <select id="fKind" class="form-select form-select-sm" name="kind" style="width:110px;">
+            <option value="">全部</option>
+            <option value="scan" {{if eq .Filters.CommandKind `scan`}}selected{{end}}>scan</option>
+            <option value="probe" {{if eq .Filters.CommandKind `probe`}}selected{{end}}>probe</option>
+        </select>
+        <label class="form-label mb-0 small text-nowrap" for="fState">状态</label>
+        <select id="fState" class="form-select form-select-sm" name="state" style="width:120px;">
+            <option value="">全部</option>
+            <option value="pending" {{if eq .Filters.CommandState `pending`}}selected{{end}}>pending</option>
+            <option value="sent" {{if eq .Filters.CommandState `sent`}}selected{{end}}>sent</option>
+            <option value="done" {{if eq .Filters.CommandState `done`}}selected{{end}}>done</option>
+            <option value="failed" {{if eq .Filters.CommandState `failed`}}selected{{end}}>failed</option>
+            <option value="expired" {{if eq .Filters.CommandState `expired`}}selected{{end}}>expired</option>
+        </select>
+        {{end}}
+        <button class="btn btn-primary btn-sm"><i class="fas fa-search"></i> 查询</button>
+        <a href="/wifiagent?tab={{.Tab}}" class="btn btn-outline-secondary btn-sm"><i class="fas fa-rotate-left"></i> 重置</a>
+    </form>
+</div>
+
+<div class="card rounded-0 rounded-bottom shadow-sm">
+    <div class="card-header bg-white py-0">
+        <ul class="nav nav-tabs card-header-tabs">
+            <li class="nav-item">
+                <a class="nav-link {{if eq .Tab `devices`}}active{{end}}" href="/wifiagent?tab=devices&device_id={{urlq .Filters.DeviceID}}">
+                    <i class="fas fa-satellite-dish me-1"></i>设备状态
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link {{if eq .Tab `batches`}}active{{end}}" href="/wifiagent?tab=batches&device_id={{urlq .Filters.DeviceID}}">
+                    <i class="fas fa-boxes-stacked me-1"></i>批次
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link {{if eq .Tab `events`}}active{{end}}" href="/wifiagent?tab=events&device_id={{urlq .Filters.DeviceID}}">
+                    <i class="fas fa-bell me-1"></i>事件
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link {{if eq .Tab `gaps`}}active{{end}}" href="/wifiagent?tab=gaps&device_id={{urlq .Filters.DeviceID}}">
+                    <i class="fas fa-triangle-exclamation me-1"></i>序号缺口
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link {{if eq .Tab `alerts`}}active{{end}}" href="/wifiagent?tab=alerts&device_id={{urlq .Filters.DeviceID}}">
+                    <i class="fas fa-siren-on me-1"></i>告警
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link {{if eq .Tab `config`}}active{{end}}" href="/wifiagent?tab=config&device_id={{urlq .Filters.DeviceID}}">
+                    <i class="fas fa-sliders me-1"></i>配置
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link {{if eq .Tab `commands`}}active{{end}}" href="/wifiagent?tab=commands&device_id={{urlq .Filters.DeviceID}}">
+                    <i class="fas fa-terminal me-1"></i>命令
+                </a>
+            </li>
+        </ul>
+    </div>
+    <div class="card-body p-0">
+
+    {{if eq .Tab `devices`}}
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>健康</th>
+                        <th>设备 ID</th>
+                        <th>Boot ID</th>
+                        <th>最新序号</th>
+                        <th>最新批次</th>
+                        <th>最后上报</th>
+                        <th>状态更新时间</th>
+                        <th style="width:90px;">操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {{range .Devices}}
+                    <tr>
+                        <td>
+                            {{if eq .HealthColor "red"}}<span class="badge bg-danger">红</span>
+                            {{else if eq .HealthColor "yellow"}}<span class="badge bg-warning text-dark">黄</span>
+                            {{else}}<span class="badge bg-success">绿</span>{{end}}
+                        </td>
+                        <td class="font-monospace small">{{.DeviceID}}</td>
+                        <td class="font-monospace small">{{.BootID}}</td>
+                        <td>{{.LastSeq}}</td>
+                        <td class="font-monospace small" title="{{.LastBatchID}}">{{trunc .LastBatchID 20}}</td>
+                        <td>{{tFmt .LastSeen}} <span class="text-muted small">({{durSince .LastSeen}}前)</span></td>
+                        <td>{{tFmt .UpdatedAt}}</td>
+                        <td>
+                            <a class="btn btn-outline-primary btn-sm" href="/wifiagent?tab=batches&device_id={{urlq .DeviceID}}&window=24h">遥测</a>
+                        </td>
+                    </tr>
+                {{else}}
+                    <tr><td colspan="8" class="text-center text-muted py-4">暂无设备状态数据</td></tr>
+                {{end}}
+                </tbody>
+            </table>
+        </div>
+
+    {{else if eq .Tab `batches`}}
+        {{if .NeedDevice}}
+        <div class="p-4 text-center text-muted">
+            <i class="fas fa-arrow-up me-1"></i> 批次数据量大，请先在上方输入设备 ID（支持片段搜索）。
+            <div class="small mt-1">也可到 <a href="/wifiagent?tab=devices">设备状态</a> 列表点「遥测」进入。</div>
+        </div>
+        {{else}}
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>ID</th>
+                        <th>批次 ID</th>
+                        <th>设备</th>
+                        <th>类型</th>
+                        <th>序号区间</th>
+                        <th>大小(B)</th>
+                        <th>设备时间</th>
+                        <th>时间质量</th>
+                        <th>接收时间</th>
+                        <th>数据内容</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {{range .Batches}}
+                    <tr>
+                        <td>{{.ID}}</td>
+                        <td class="font-monospace small" title="{{.BatchID}}">{{trunc .BatchID 22}}</td>
+                        <td class="font-monospace small">{{.DeviceID}}</td>
+                        <td><span class="badge bg-secondary-subtle text-secondary-emphasis">{{.BatchType}}</span></td>
+                        <td class="small">{{.SeqFrom}}{{if ne .SeqFrom .SeqTo}} ~ {{.SeqTo}}{{end}}</td>
+                        <td>{{.Size}}</td>
+                        <td>{{tFmt .TSDevice}}</td>
+                        <td class="small">{{.TSQuality}}</td>
+                        <td>{{tFmt .ReceivedAt}}</td>
+                        <td>
+                            {{if .Payload}}
+                            <details><summary class="small">展开</summary>
+                                <pre class="small mb-0 mt-1" style="max-height:280px;overflow:auto;">{{.Payload}}</pre>
+                            </details>
+                            {{else}}<span class="text-muted small">未加载</span>{{end}}
+                        </td>
+                    </tr>
+                {{else}}
+                    <tr><td colspan="10" class="text-center text-muted py-4">暂无批次数据</td></tr>
+                {{end}}
+                </tbody>
+            </table>
+        </div>
+        {{end}}
+
+    {{else if eq .Tab `events`}}
+        {{if .NeedDevice}}
+        <div class="p-4 text-center text-muted">
+            <i class="fas fa-arrow-up me-1"></i> 请先在上方输入设备 ID（支持片段搜索）。
+        </div>
+        {{else}}
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>设备</th>
+                        <th>Boot ID</th>
+                        <th>序号</th>
+                        <th>事件键</th>
+                        <th>级别</th>
+                        <th>设备时间</th>
+                        <th>接收时间</th>
+                        <th>内容</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {{range .Events}}
+                    <tr>
+                        <td class="font-monospace small">{{.DeviceID}}</td>
+                        <td class="font-monospace small">{{.BootID}}</td>
+                        <td>{{.Seq}}</td>
+                        <td class="font-monospace small">{{.Key}}</td>
+                        <td>
+                            {{if .Critical}}<span class="badge bg-danger">critical</span>
+                            {{else}}<span class="badge bg-secondary">info</span>{{end}}
+                        </td>
+                        <td>{{tFmt .TSDevice}}</td>
+                        <td>{{tFmt .ReceivedAt}}</td>
+                        <td>
+                            {{if .Payload}}
+                            <details><summary class="small">查看</summary>
+                                <pre class="small mb-0 mt-1" style="max-height:200px;overflow:auto;">{{.Payload}}</pre>
+                            </details>
+                            {{else}}<span class="text-muted small">-</span>{{end}}
+                        </td>
+                    </tr>
+                {{else}}
+                    <tr><td colspan="8" class="text-center text-muted py-4">暂无事件</td></tr>
+                {{end}}
+                </tbody>
+            </table>
+        </div>
+        {{end}}
+
+    {{else if eq .Tab `gaps`}}
+        {{if .NeedDevice}}
+        <div class="p-4 text-center text-muted">
+            <i class="fas fa-arrow-up me-1"></i> 请先在上方输入设备 ID（支持片段搜索）。
+        </div>
+        {{else}}
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>ID</th>
+                        <th>设备</th>
+                        <th>Boot ID</th>
+                        <th>缺口区间</th>
+                        <th>检测时间</th>
+                        <th>解决时间</th>
+                        <th style="width:110px;">操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {{range .Gaps}}
+                    <tr>
+                        <td>{{.ID}}</td>
+                        <td class="font-monospace small">{{.DeviceID}}</td>
+                        <td class="font-monospace small">{{.BootID}}</td>
+                        <td>{{.FromSeq}} ~ {{.ToSeq}}</td>
+                        <td>{{tFmt .DetectedAt}}</td>
+                        <td>{{if .ResolvedAt}}{{tFmt .ResolvedAt}}{{else}}<span class="badge bg-warning text-dark">未解决</span>{{end}}</td>
+                        <td>
+                            {{if not .ResolvedAt}}
+                            <form method="post" action="/wifiagent/gaps/resolve" onsubmit="return confirm('确认将该缺口标记为已解决？');">
+                                <input type="hidden" name="id" value="{{.ID}}">
+                                <button class="btn btn-outline-success btn-sm"><i class="fas fa-check"></i> 标记解决</button>
+                            </form>
+                            {{else}}<span class="text-muted small">-</span>{{end}}
+                        </td>
+                    </tr>
+                {{else}}
+                    <tr><td colspan="7" class="text-center text-muted py-4">暂无序号缺口</td></tr>
+                {{end}}
+                </tbody>
+            </table>
+        </div>
+        {{end}}
+
+    {{else if eq .Tab `alerts`}}
+        <div class="p-3 border-bottom bg-light-subtle d-flex justify-content-between align-items-center">
+            <div class="small">
+                <span class="badge bg-danger">红</span> critical 告警 ·
+                <span class="badge bg-warning text-dark">黄</span> warning 告警 ·
+                <span class="badge bg-success">绿</span> 正常。设备「健康」列与告警状态实时派生；
+                通知渠道由 frps_helper 配置 <code>frpc.alert_webhooks</code>（可对接飞书/钉钉/企微机器人）。
+            </div>
+            <div class="d-flex gap-2">
+                <form method="post" action="/wifiagent/alerts/llm-test"
+                      onsubmit="return confirm('向配置的 LLM 发送一条合成告警做连通性测试？');">
+                    <button class="btn btn-outline-secondary btn-sm"><i class="fas fa-robot"></i> LLM 测试</button>
+                </form>
+                <form method="post" action="/wifiagent/alerts/webhook-test"
+                      onsubmit="return confirm('向配置的 webhook 地址发送一条测试告警？');">
+                    <button class="btn btn-outline-secondary btn-sm"><i class="fas fa-paper-plane"></i> Webhook 测试</button>
+                </form>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>级别</th>
+                        <th>规则</th>
+                        <th>设备</th>
+                        <th>指标</th>
+                        <th>值 / 阈值</th>
+                        <th>状态</th>
+                        <th>触发时间</th>
+                        <th>解决</th>
+                        <th>通知</th>
+                        <th>上下文</th>
+                        <th>AI 分析</th>
+                        <th style="width:110px;">操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {{range .Alerts}}
+                    <tr>
+                        <td>
+                            {{if eq .Level "red"}}<span class="badge bg-danger">critical</span>
+                            {{else if eq .Level "yellow"}}<span class="badge bg-warning text-dark">warning</span>
+                            {{else}}<span class="badge bg-secondary">info</span>{{end}}
+                        </td>
+                        <td class="font-monospace small" title="{{.RuleID}}">{{.RuleID}}</td>
+                        <td class="font-monospace small">{{.DeviceID}}</td>
+                        <td class="font-monospace small">{{.MetricID}}</td>
+                        <td class="small font-monospace">{{.MetricValue}} {{.Threshold}}</td>
+                        <td>
+                            {{if eq .State "firing"}}<span class="badge bg-danger">firing</span>
+                            {{else}}<span class="badge bg-success">resolved</span>{{end}}
+                        </td>
+                        <td>{{tFmt .FiredAt}}</td>
+                        <td class="small">{{if .ResolvedAt}}{{tFmt .ResolvedAt}}{{if .ResolvedBy}}<span class="text-muted"> ({{.ResolvedBy}})</span>{{end}}{{else}}<span class="text-muted">-</span>{{end}}</td>
+                        <td class="small" title="{{.NotifyError}}">{{if .NotifiedAt}}<i class="fas fa-check text-success"></i>{{else if .NotifyError}}<i class="fas fa-xmark text-danger" title="{{.NotifyError}}"></i>{{else}}<span class="text-muted">-</span>{{end}}</td>
+                        <td>
+                            {{if .Context}}
+                            <details><summary class="small">查看</summary>
+                                <pre class="small mb-0 mt-1" style="max-height:200px;overflow:auto;">{{.Context}}</pre>
+                            </details>
+                            {{else}}<span class="text-muted small">-</span>{{end}}
+                        </td>
+                        <td>
+                            {{if eq .LLMStatus "ok"}}
+                            <details><summary class="small"><i class="fas fa-robot text-info"></i> 已分析{{if .LLMAt}} <span class="text-muted">{{tFmt .LLMAt}}</span>{{end}}</summary>
+                                <div class="small mb-0 mt-1 p-2 bg-light rounded" style="white-space:pre-wrap;max-height:240px;overflow:auto;">{{.LLMAnalysis}}</div>
+                            </details>
+                            {{else if eq .LLMStatus "pending"}}<span class="badge bg-info text-dark"><i class="fas fa-spinner fa-spin"></i> 分析中</span>
+                            {{else if eq .LLMStatus "failed"}}
+                            <details><summary class="small text-danger"><i class="fas fa-triangle-exclamation"></i> 失败</summary>
+                                <div class="small mb-0 mt-1 p-2 bg-light rounded" style="white-space:pre-wrap;max-height:160px;overflow:auto;">{{.LLMAnalysis}}</div>
+                            </details>
+                            {{else}}<span class="text-muted small">-</span>{{end}}
+                        </td>
+                        <td>
+                            {{if eq .State "firing"}}
+                            <form method="post" action="/wifiagent/alerts/resolve" onsubmit="return confirm('确认将该告警标记为已解决？');">
+                                <input type="hidden" name="alert_id" value="{{.AlertID}}">
+                                <button class="btn btn-outline-success btn-sm"><i class="fas fa-check"></i> 解决</button>
+                            </form>
+                            {{else}}<span class="text-muted small">-</span>{{end}}
+                        </td>
+                    </tr>
+                {{else}}
+                    <tr><td colspan="12" class="text-center text-muted py-4">暂无告警</td></tr>
+                {{end}}
+                </tbody>
+            </table>
+        </div>
+        {{if .Rules}}
+        <div class="p-3 border-top">
+            <a class="small fw-semibold text-decoration-none" data-bs-toggle="collapse" href="#waRuleList" role="button" aria-expanded="false">
+                <i class="fas fa-sliders me-1"></i> 告警规则（{{len .Rules}} 条，可在线调整阈值/级别/冷却）
+            </a>
+            <div class="collapse" id="waRuleList">
+                <div class="table-responsive mt-2">
+                    <table class="table table-sm table-bordered align-middle mb-0">
+                        <thead class="table-light">
+                            <tr><th>规则 ID</th><th>名称</th><th>类型</th><th>指标</th><th>条件</th><th>持续周期</th><th>级别</th><th>冷却</th><th>状态</th><th style="width:70px;">操作</th></tr>
+                        </thead>
+                        <tbody>
+                        {{range .Rules}}
+                            <tr>
+                                <td class="font-monospace small">{{.RuleID}}</td>
+                                <td class="small">{{.Name}}</td>
+                                <td class="small">{{.EvalType}}</td>
+                                <td class="font-monospace small">{{if .MetricID}}{{.MetricID}}{{else if .EventKey}}<span class="text-muted">事件 {{.EventKey}}</span>{{else}}<span class="text-muted">-</span>{{end}}</td>
+                                <td class="small font-monospace">{{if .Op}}{{.Op}} {{.Threshold}}{{else}}<span class="text-muted">-</span>{{end}}</td>
+                                <td>{{.ForCycles}}</td>
+                                <td>
+                                    {{if eq .Severity "critical"}}<span class="badge bg-danger">critical</span>
+                                    {{else if eq .Severity "warning"}}<span class="badge bg-warning text-dark">warning</span>
+                                    {{else}}<span class="badge bg-secondary">info</span>{{end}}
+                                </td>
+                                <td class="small">{{.CooldownSec}}s</td>
+                                <td>{{if .Enabled}}<span class="badge bg-success">启用</span>{{else}}<span class="badge bg-secondary">停用</span>{{end}}</td>
+                                <td>
+                                    {{if and (eq .EvalType "point") .Op}}
+                                    <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#waRuleModal"
+                                            data-rule-id="{{.RuleID}}" data-op="{{.Op}}" data-threshold="{{.Threshold}}"
+                                            data-cycles="{{.ForCycles}}" data-severity="{{.Severity}}"
+                                            data-cooldown="{{.CooldownSec}}" data-enabled="{{.Enabled}}">
+                                        编辑
+                                    </button>
+                                    {{else}}<span class="text-muted small">-</span>{{end}}
+                                </td>
+                            </tr>
+                        {{end}}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        {{end}}
+
+        <!-- 规则编辑弹窗（仅点规则；事件/离线类规则不支持阈值编辑） -->
+        <div class="modal fade" id="waRuleModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-sm">
+                <form class="modal-content" method="post" action="/wifiagent/rules/update">
+                    <div class="modal-header py-2">
+                        <h6 class="modal-title">编辑告警规则 <span id="waRuleModalID" class="font-monospace"></span></h6>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                    </div>
+                    <div class="modal-body small">
+                        <div class="row g-2">
+                            <div class="col-7">
+                                <label class="form-label mb-1">阈值</label>
+                                <input type="number" step="any" class="form-control form-control-sm" name="threshold" id="waRuleThreshold" required>
+                            </div>
+                            <div class="col-5">
+                                <label class="form-label mb-1">比较符</label>
+                                <select class="form-select form-select-sm" name="op" id="waRuleOp">
+                                    <option>&gt;</option><option>&lt;</option><option>&gt;=</option><option>&lt;=</option><option>==</option><option>!=</option>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label mb-1">持续周期</label>
+                                <input type="number" min="1" class="form-control form-control-sm" name="for_cycles" id="waRuleCycles">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label mb-1">冷却（秒）</label>
+                                <input type="number" min="0" class="form-control form-control-sm" name="cooldown_sec" id="waRuleCooldown">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label mb-1">级别</label>
+                                <select class="form-select form-select-sm" name="severity" id="waRuleSeverity">
+                                    <option value="warning">warning（黄）</option>
+                                    <option value="critical">critical（红）</option>
+                                    <option value="info">info</option>
+                                </select>
+                            </div>
+                            <div class="col-6 d-flex align-items-end">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="enabled" id="waRuleEnabled">
+                                    <label class="form-check-label" for="waRuleEnabled">启用</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer py-2">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">取消</button>
+                        <button type="submit" class="btn btn-primary btn-sm">保存</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            var modal = document.getElementById('waRuleModal');
+            modal.addEventListener('show.bs.modal', function (ev) {
+                var b = ev.relatedTarget;
+                document.getElementById('waRuleModalID').textContent = b.getAttribute('data-rule-id');
+                var form = modal.querySelector('form');
+                var hidden = form.querySelector('input[name="rule_id"]');
+                if (!hidden) {
+                    hidden = document.createElement('input');
+                    hidden.type = 'hidden';
+                    hidden.name = 'rule_id';
+                    form.prepend(hidden);
+                }
+                hidden.value = b.getAttribute('data-rule-id');
+                document.getElementById('waRuleThreshold').value = b.getAttribute('data-threshold');
+                document.getElementById('waRuleCycles').value = b.getAttribute('data-cycles');
+                document.getElementById('waRuleCooldown').value = b.getAttribute('data-cooldown');
+                var op = b.getAttribute('data-op');
+                document.getElementById('waRuleOp').value = op;
+                document.getElementById('waRuleSeverity').value = b.getAttribute('data-severity');
+                document.getElementById('waRuleEnabled').checked = b.getAttribute('data-enabled') === 'true';
+            });
+        });
+        </script>
+
+    {{else if eq .Tab `commands`}}
+        <div class="p-3 border-bottom bg-light-subtle">
+            <form method="post" action="/wifiagent/commands" class="row g-2 align-items-end">
+                <div class="col-auto">
+                    <label class="form-label small mb-1" for="cDev">设备 ID</label>
+                    <input id="cDev" type="text" class="form-control form-control-sm font-monospace" name="device_id"
+                           list="waDeviceList" value="{{.Filters.DeviceID}}" placeholder="输入或搜索设备 ID"
+                           autocomplete="off" required style="width:320px;">
+                </div>
+                <div class="col-auto">
+                    <label class="form-label small mb-1" for="cKind">类型</label>
+                    <select id="cKind" class="form-select form-select-sm" name="kind" style="width:110px;">
+                        <option value="probe">probe</option>
+                        <option value="scan">scan</option>
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <label class="form-label small mb-1" for="cTTL">有效期(s)</label>
+                    <input id="cTTL" type="number" class="form-control form-control-sm" name="ttl_s" value="120" min="10" max="900" style="width:100px;">
+                </div>
+                <div class="col-auto flex-grow-1" style="min-width:260px;">
+                    <label class="form-label small mb-1" for="cParams">params（可选 JSON，服务端会忽略）</label>
+                    <input id="cParams" type="text" class="form-control form-control-sm" name="params" placeholder='{"targets":["www.baidu.com"]}'>
+                </div>
+                <div class="col-auto">
+                    <button class="btn btn-primary btn-sm"><i class="fas fa-paper-plane"></i> 下发命令</button>
+                </div>
+            </form>
+            <div class="small text-muted mt-1">scan 目标固定取自设备 profile 的 radios[].iface；probe 使用固定网关/公网/域名目标，params 不会进入 argv。</div>
+        </div>
+        {{if .NeedDevice}}
+        <div class="p-4 text-center text-muted">
+            <i class="fas fa-arrow-up me-1"></i> 输入设备 ID 后可查看该设备的命令记录。
+        </div>
+        {{else}}
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>ID</th>
+                        <th>设备</th>
+                        <th>类型</th>
+                        <th>状态</th>
+                        <th>操作人</th>
+                        <th>创建时间</th>
+                        <th>完成时间</th>
+                        <th>结果</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {{range .Commands}}
+                    <tr>
+                        <td>{{.ID}}</td>
+                        <td class="font-monospace small">{{.DeviceID}}</td>
+                        <td><span class="badge bg-secondary-subtle text-secondary-emphasis">{{.Kind}}</span></td>
+                        <td>
+                            {{if eq .State "done"}}<span class="badge bg-success">done</span>
+                            {{else if eq .State "failed"}}<span class="badge bg-danger">failed</span>
+                            {{else if eq .State "sent"}}<span class="badge bg-info text-dark">sent</span>
+                            {{else if eq .State "expired"}}<span class="badge bg-warning text-dark">expired</span>
+                            {{else}}<span class="badge bg-secondary">{{.State}}</span>{{end}}
+                        </td>
+                        <td class="small">{{.IssuedBy}}</td>
+                        <td>{{tFmt .CreatedAt}}</td>
+                        <td>{{tFmt .FinishedAt}}</td>
+                        <td>
+                            {{if .Result}}
+                            <details><summary class="small">查看</summary>
+                                <pre class="small mb-0 mt-1" style="max-height:220px;overflow:auto;">{{.Result}}</pre>
+                            </details>
+                            {{else}}<span class="text-muted small">-</span>{{end}}
+                        </td>
+                    </tr>
+                {{else}}
+                    <tr><td colspan="8" class="text-center text-muted py-4">暂无命令记录</td></tr>
+                {{end}}
+                </tbody>
+            </table>
+        </div>
+        {{end}}
+
+    {{else if eq .Tab `config`}}
+        <div class="p-3">
+            <textarea id="waCfgRaw" class="d-none" aria-hidden="true">{{.ConfigContent}}</textarea>
+
+            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                <span class="small fw-semibold"><i class="fas fa-file-shield me-1"></i> 当前生效配置</span>
+                <div class="d-flex align-items-center gap-2">
+                    {{if .Config}}<span class="small text-muted">
+                        租户 <span class="font-monospace">{{.Config.TenantOrgID}}</span> ·
+                        设备 <span class="font-monospace">{{if .Config.DeviceID}}{{.Config.DeviceID}}{{else}}全部{{end}}</span> ·
+                        版本 <span class="font-monospace">{{.Config.Version}}</span> ·
+                        {{.Config.PublishedBy}} 发布于 {{tFmt .Config.PublishedAt}}
+                    </span>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="配置视图切换">
+                        <button type="button" class="btn btn-outline-secondary active" id="waCurBtnForm">表单视图</button>
+                        <button type="button" class="btn btn-outline-secondary" id="waCurBtnJson">JSON</button>
+                    </div>
+                    {{end}}
+                </div>
+            </div>
+
+            {{if .Config}}
+            <div id="waCurForm" class="border rounded p-2"></div>
+            <div id="waCurJson" class="d-none">
+                <pre class="bg-body-tertiary border rounded p-2 small mb-0" style="max-height:360px;overflow:auto;">{{.Config.Content}}</pre>
+            </div>
+            {{else}}
+            <div class="alert alert-warning py-2 small mb-3">尚未发布云端配置，设备使用本地 gencfg 生成的默认值。下方表单已按默认值预填，修改后发布即可。</div>
+            {{end}}
+
+            <hr>
+            <div class="border rounded p-2 mb-3">
+                <div class="small fw-semibold mb-2"><i class="fas fa-toggle-on me-1"></i> 设备遥测开关（UCI enabled，写入设备本地配置）</div>
+                <form method="post" action="/wifiagent/uci-switch" class="d-flex align-items-end gap-2 flex-wrap" id="waUciForm">
+                    <div>
+                        <label class="form-label small mb-1" for="waSwDev">设备 ID</label>
+                        <input id="waSwDev" type="text" class="form-control form-control-sm font-monospace" name="device_id"
+                               list="waDeviceList" value="{{.Filters.DeviceID}}" placeholder="输入或搜索设备 ID" autocomplete="off" style="width:340px;">
+                    </div>
+                    <button type="submit" name="action" value="enable" class="btn btn-success btn-sm"><i class="fas fa-play me-1"></i> 启用遥测</button>
+                    <button type="submit" name="action" value="disable" class="btn btn-outline-danger btn-sm" onclick="return confirm('确认禁用该设备的遥测上报？服务将立即停止。')"><i class="fas fa-stop me-1"></i> 禁用遥测</button>
+                </form>
+                <div class="d-flex align-items-center gap-2 mt-2 flex-wrap">
+                    <a class="btn btn-outline-secondary btn-sm" href="#" id="waSwStatusBtn"><i class="fas fa-search me-1"></i> 查看开关状态</a>
+                    <span class="small text-muted">启用时写入 UCI enabled=1 并启动服务；设备未配置上报地址时自动填入平台默认 push_endpoint。设备需在线。</span>
+                </div>
+            </div>
+            <form method="post" action="/wifiagent/config" id="waCfgForm">
+                <input type="hidden" name="content" id="waCfgContent" value="">
+                <div class="row g-2 align-items-end mb-2">
+                    <div class="col-auto">
+                        <label class="form-label small mb-1" for="cfgTenant">租户</label>
+                        <input id="cfgTenant" type="text" class="form-control form-control-sm" name="tenant_org_id" value="{{if .Config}}{{.Config.TenantOrgID}}{{else}}default{{end}}" style="width:140px;">
+                    </div>
+                    <div class="col-auto">
+                        <label class="form-label small mb-1" for="cfgDev">设备（留空=租户默认）</label>
+                        <input id="cfgDev" type="text" class="form-control form-control-sm font-monospace" name="device_id"
+                               list="waDeviceList" value="{{.Filters.DeviceID}}" placeholder="留空=租户默认，或输入设备 ID"
+                               autocomplete="off" style="width:340px;">
+                    </div>
+                    <div class="col-auto">
+                        <div class="btn-group btn-group-sm" role="group" aria-label="编辑模式切换">
+                            <button type="button" class="btn btn-outline-primary active" id="waPubBtnForm">表单模式</button>
+                            <button type="button" class="btn btn-outline-primary" id="waPubBtnJson">JSON 模式</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="small text-muted mb-2"><i class="fas fa-circle-info me-1"></i>发布内容为完整配置（服务端不做字段合并）；表单未覆盖的字段发布时原样保留。设备每 5 分钟拉取一次配置，发布后最多 5 分钟生效。</div>
+
+                <div id="waPubForm">
+                    <div id="waPubFields" class="border rounded p-2"></div>
+                    <div id="waPubUnknown" class="d-none mt-2">
+                        <div class="small fw-semibold mb-1">其他字段（表单未覆盖，发布时原样保留）</div>
+                        <pre id="waPubUnknownJson" class="bg-body-tertiary border rounded p-2 small mb-0" style="max-height:160px;overflow:auto;"></pre>
+                    </div>
+                </div>
+                <div id="waPubJson" class="d-none">
+                    <textarea id="waPubRaw" class="form-control font-monospace small" rows="16" spellcheck="false" placeholder="完整 JSON 配置"></textarea>
+                </div>
+                <div id="waCfgErr" class="alert alert-danger py-1 px-2 small mt-2 mb-0 d-none"></div>
+                <div class="d-flex align-items-center gap-2 mt-2">
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-upload"></i> 发布配置</button>
+                </div>
+            </form>
+        </div>
+        <script>
+        (function () {
+            var rawEl = document.getElementById('waCfgRaw');
+            if (!rawEl) return;
+
+            var FIELDS = [
+                {group: '基本信息', fields: [
+                    {path: 'profile_id', label: '设备型号档案', type: 'text', def: 'monkfish_ax835_ap_v1', ph: 'monkfish_ax835_ap_v1', desc: '设备型号档案 ID，决定采集项与接口清单'},
+                    {path: 'status_port', label: '本地状态端口', type: 'number', def: 8898, desc: '设备自监控回环 /status 监听端口，云端可经隧道读取'}
+                ]},
+                {group: '上行通道（cloud）', fields: [
+                    {path: 'cloud.push_endpoint', label: '上报地址', type: 'text', def: '', ph: 'https://cloud.example:6999/api/wifiagent/v1/batches', required: true, desc: '设备上报批次的 HTTPS 端点，必须保留，否则设备将停止上报'},
+                    {path: 'cloud.pull_tunnel_enabled', label: '隧道拉取', type: 'bool', def: false, desc: '命令下发与配置拉取是否走 frp 隧道（frpc 模式）'}
+                ]},
+                {group: '采集周期（intervals）', fields: [
+                    {path: 'intervals.kpi_s', label: '主采集周期（秒）', type: 'number', def: 60, desc: 'KPI 主周期，核心指标每 N 秒采集一次，默认 60'},
+                    {path: 'intervals.low_s', label: '低频周期（秒）', type: 'number', def: 300, desc: '低频采集周期，扩展指标采集间隔，默认 300'},
+                    {path: 'intervals.static_min', label: '静态信息间隔（分钟）', type: 'number', def: 5, desc: '接口/路由等静态信息采集间隔，默认 5 分钟'},
+                    {path: 'intervals.ack_timeout_s', label: '上报确认超时（秒）', type: 'number', def: 30, desc: '批次上报后等待云端 ack 的超时时间，超时将重发，默认 30'}
+                ]},
+                {group: '日志过滤（filters）', fields: [
+                    {path: 'filters.log_noise', label: '日志噪声正则', type: 'lines', def: [], desc: '命中的日志事件将被抑制不入队；每行一条正则'}
+                ]},
+                {group: '功能开关（flags）', fields: [
+                    {path: 'flags.p1', label: 'P1 采集项', type: 'bool', def: true, desc: '核心指标：射频/CPU/内存/流量/丢包等（ubus、proc、sysfs）'},
+                    {path: 'flags.p2', label: 'P2 采集项', type: 'bool', def: false, desc: '扩展采集：CLI 观察者、回环 HTTP 等'},
+                    {path: 'flags.p3', label: 'P3 采集项', type: 'bool', def: false, desc: '深度采集：公网/DNS/中断/进程等'},
+                    {path: 'flags.config_hook_enabled', label: 'UCI 配置钩子', type: 'bool', def: false, desc: 'UCI 变更热插拔触发配置重载（机制未验证，默认关闭）'}
+                ]},
+                {group: '命令限流（rate_limits）', fields: [
+                    {path: 'rate_limits.scan_min_interval_s', label: 'scan 最小间隔（秒）', type: 'number', def: 900, desc: '周边 AP 扫描命令最小下发间隔，默认 900（10 分钟）'},
+                    {path: 'rate_limits.probe_min_interval_s', label: 'probe 最小间隔（秒）', type: 'number', def: 60, desc: '网关/公网/DNS 探测命令最小下发间隔，默认 60'},
+                    {path: 'rate_limits.on_demand_queue_max', label: '按需队列深度', type: 'number', def: 8, desc: '云端按需请求队列上限，超限拒绝并回 busy，默认 8'}
+                ]}
+            ];
+            var BYPATH = {};
+            FIELDS.forEach(function (g) { g.fields.forEach(function (f) { BYPATH[f.path] = f; }); });
+
+            var pubBase = null;
+
+            function clone(o) { return JSON.parse(JSON.stringify(o)); }
+            function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+            function getPath(o, p) { var cs = p.split('.'), cur = o, i; for (i = 0; i < cs.length; i++) { if (cur == null || typeof cur !== 'object') return undefined; cur = cur[cs[i]]; } return cur; }
+            function setPath(o, p, v) { var cs = p.split('.'), cur = o, i; for (i = 0; i < cs.length - 1; i++) { if (typeof cur[cs[i]] !== 'object' || cur[cs[i]] === null) cur[cs[i]] = {}; cur = cur[cs[i]]; } cur[cs[cs.length - 1]] = v; }
+
+            function parseRaw() {
+                var t = (rawEl.value || '').trim();
+                if (!t) return null;
+                try {
+                    var o = JSON.parse(t);
+                    return (o && typeof o === 'object' && !Array.isArray(o)) ? o : null;
+                } catch (e) { return null; }
+            }
+            function defaultConfig() {
+                var o = {};
+                FIELDS.forEach(function (g) { g.fields.forEach(function (f) { setPath(o, f.path, f.def !== undefined ? f.def : ''); }); });
+                return o;
+            }
+            function unknownPaths(o) {
+                var out = [];
+                (function walk(x, pre) {
+                    if (x === null || typeof x !== 'object') { if (pre && !BYPATH[pre]) out.push(pre); return; }
+                    if (Array.isArray(x)) { if (pre && !BYPATH[pre]) out.push(pre); return; }
+                    Object.keys(x).forEach(function (k) { walk(x[k], pre ? pre + '.' + k : k); });
+                })(o, '');
+                return out;
+            }
+            function pick(o, paths) { var out = {}; paths.forEach(function (p) { setPath(out, p, getPath(o, p)); }); return out; }
+
+            // ---- 当前生效配置（只读表单视图） ----
+            function fmtVal(f, v) {
+                if (v === undefined || v === null || v === '') return '<span class="text-muted">未设置</span>';
+                if (f.type === 'bool') return v === true ? '<span class="badge bg-success">开启</span>' : '<span class="badge bg-secondary">关闭</span>';
+                if (Array.isArray(v)) return v.length ? '<span class="font-monospace small" style="white-space:pre-wrap;">' + esc(v.join('\n')) + '</span>' : '<span class="text-muted">空</span>';
+                return '<span class="font-monospace small" style="word-break:break-all;">' + esc(v) + '</span>';
+            }
+            function renderCur(base) {
+                var host = document.getElementById('waCurForm');
+                if (!host) return;
+                var h = '';
+                FIELDS.forEach(function (g) {
+                    h += '<div class="fw-semibold small text-secondary mt-2 mb-1">' + esc(g.group) + '</div>';
+                    g.fields.forEach(function (f) {
+                        h += '<div class="row g-2 align-items-start mb-1">'
+                           + '<div class="col-sm-4 small text-truncate" title="' + esc(f.desc) + '">' + esc(f.label)
+                           + '<span class="text-muted font-monospace d-block" style="font-size:.7rem;">' + f.path + '</span></div>'
+                           + '<div class="col-sm-8"><div class="small">' + fmtVal(f, getPath(base, f.path)) + '</div>'
+                           + '<div class="text-muted" style="font-size:.72rem;">' + esc(f.desc) + '</div></div>'
+                           + '</div>';
+                    });
+                });
+                var unk = unknownPaths(base);
+                if (unk.length) {
+                    h += '<div class="fw-semibold small text-secondary mt-3 mb-1">其他字段</div>'
+                       + '<pre class="bg-body-tertiary border rounded p-2 small mb-0" style="max-height:160px;overflow:auto;">' + esc(JSON.stringify(pick(base, unk), null, 2)) + '</pre>';
+                }
+                host.innerHTML = h;
+            }
+
+            // ---- 发布表单 ----
+            function fieldInput(f, id) {
+                var v = getPath(pubBase, f.path);
+                if (f.type === 'bool') {
+                    var on = v === true;
+                    return '<div class="form-check form-switch mb-0">'
+                         + '<input class="form-check-input" type="checkbox" role="switch" id="' + id + '" data-path="' + f.path + '"' + (on ? ' checked' : '') + '>'
+                         + '<label class="form-check-label small text-muted" for="' + id + '">' + (on ? '开启' : '关闭') + '</label></div>';
+                }
+                if (f.type === 'lines') {
+                    var arr = Array.isArray(v) ? v : [];
+                    return '<textarea class="form-control form-control-sm font-monospace" rows="2" id="' + id + '" data-path="' + f.path + '" placeholder="每行一条正则">' + esc(arr.join('\n')) + '</textarea>';
+                }
+                var val = (v === undefined || v === null) ? '' : String(v);
+                var ph = f.ph ? ' placeholder="' + esc(f.ph) + '"' : '';
+                if (f.type === 'number') {
+                    return '<input type="number" step="1" class="form-control form-control-sm" id="' + id + '" data-path="' + f.path + '" value="' + esc(val) + '"' + ph + '>';
+                }
+                return '<input type="text" class="form-control form-control-sm font-monospace" id="' + id + '" data-path="' + f.path + '" value="' + esc(val) + '"' + ph + '>';
+            }
+            function renderPub() {
+                var host = document.getElementById('waPubFields');
+                if (!host) return;
+                var h = '', fi = 0;
+                FIELDS.forEach(function (g) {
+                    h += '<div class="fw-semibold small text-secondary mt-2 mb-1">' + esc(g.group) + '</div>';
+                    g.fields.forEach(function (f) {
+                        var id = 'waF' + fi; fi++;
+                        var req = f.required ? ' <span class="text-danger">*</span>' : '';
+                        h += '<div class="row g-2 align-items-start mb-1">'
+                           + '<label class="col-sm-4 col-form-label col-form-label-sm pt-0 text-truncate" for="' + id + '" title="' + esc(f.desc) + '">' + esc(f.label) + req
+                           + '<span class="text-muted font-monospace d-block" style="font-size:.7rem;">' + f.path + '</span></label>'
+                           + '<div class="col-sm-8">' + fieldInput(f, id)
+                           + '<div class="text-muted mt-1" style="font-size:.72rem;">' + esc(f.desc) + '</div></div>'
+                           + '</div>';
+                    });
+                });
+                host.innerHTML = h;
+                host.querySelectorAll('input[type="checkbox"][data-path]').forEach(function (cb) {
+                    cb.addEventListener('change', function () {
+                        var lab = cb.parentElement.querySelector('label');
+                        if (lab) lab.textContent = cb.checked ? '开启' : '关闭';
+                    });
+                });
+                var unkBox = document.getElementById('waPubUnknown');
+                var unk = unknownPaths(pubBase);
+                if (unkBox) {
+                    if (unk.length) {
+                        unkBox.classList.remove('d-none');
+                        document.getElementById('waPubUnknownJson').textContent = JSON.stringify(pick(pubBase, unk), null, 2);
+                    } else { unkBox.classList.add('d-none'); }
+                }
+            }
+            function collectForm(strict) {
+                var obj = clone(pubBase), errs = [];
+                document.querySelectorAll('#waPubFields [data-path]').forEach(function (el) {
+                    var p = el.getAttribute('data-path'), f = BYPATH[p];
+                    if (!f) return;
+                    if (f.type === 'bool') { setPath(obj, p, el.checked); return; }
+                    if (f.type === 'lines') {
+                        setPath(obj, p, el.value.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(function (s) { return s !== ''; }));
+                        return;
+                    }
+                    if (f.type === 'number') {
+                        var t = el.value.trim();
+                        if (t === '') { if (f.def !== undefined) setPath(obj, p, f.def); return; }
+                        var n = Number(t);
+                        if (!isFinite(n)) { errs.push(f.label + '（' + p + '）必须是数字'); return; }
+                        setPath(obj, p, n);
+                        return;
+                    }
+                    var s = el.value.trim();
+                    if (strict && f.required && s === '') errs.push(f.label + '（' + p + '）不能为空');
+                    setPath(obj, p, s);
+                });
+                return { ok: errs.length === 0, err: errs.join('；'), obj: obj };
+            }
+            function validateObj(obj) {
+                var ep = getPath(obj, 'cloud.push_endpoint');
+                if (typeof ep !== 'string' || !ep.trim()) return 'cloud.push_endpoint 不能为空，否则设备将停止上报';
+                if (!/^https?:\/\//i.test(ep.trim())) return 'cloud.push_endpoint 需以 http:// 或 https:// 开头';
+                return '';
+            }
+            function showErr(msg) {
+                var el = document.getElementById('waCfgErr');
+                if (!el) return;
+                if (msg) { el.textContent = msg; el.classList.remove('d-none'); }
+                else { el.classList.add('d-none'); }
+            }
+            function setActive(on, off) { on.classList.add('active'); off.classList.remove('active'); }
+
+            // 当前配置视图切换（只读）
+            var curFormBtn = document.getElementById('waCurBtnForm');
+            var curJsonBtn = document.getElementById('waCurBtnJson');
+            if (curFormBtn && curJsonBtn) {
+                var curForm = document.getElementById('waCurForm'), curJson = document.getElementById('waCurJson');
+                curFormBtn.addEventListener('click', function () {
+                    setActive(curFormBtn, curJsonBtn); curForm.classList.remove('d-none'); curJson.classList.add('d-none');
+                });
+                curJsonBtn.addEventListener('click', function () {
+                    setActive(curJsonBtn, curFormBtn); curJson.classList.remove('d-none'); curForm.classList.add('d-none');
+                });
+            }
+
+            // 发布模式切换
+            var pubFormBtn = document.getElementById('waPubBtnForm'), pubJsonBtn = document.getElementById('waPubBtnJson');
+            var pubForm = document.getElementById('waPubForm'), pubJson = document.getElementById('waPubJson');
+            var pubRaw = document.getElementById('waPubRaw');
+            pubJsonBtn.addEventListener('click', function () {
+                pubBase = collectForm(false).obj;
+                setActive(pubJsonBtn, pubFormBtn);
+                pubJson.classList.remove('d-none'); pubForm.classList.add('d-none');
+                pubRaw.value = JSON.stringify(pubBase, null, 2);
+                showErr('');
+            });
+            pubFormBtn.addEventListener('click', function () {
+                var t = (pubRaw.value || '').trim();
+                if (t) {
+                    try {
+                        var o = JSON.parse(t);
+                        if (!o || typeof o !== 'object' || Array.isArray(o)) { showErr('配置必须是 JSON 对象，无法切回表单模式'); return; }
+                        pubBase = o;
+                    } catch (e) { showErr('JSON 不合法：' + e.message + '，无法切回表单模式'); return; }
+                }
+                setActive(pubFormBtn, pubJsonBtn);
+                pubForm.classList.remove('d-none'); pubJson.classList.add('d-none');
+                renderPub();
+                showErr('');
+            });
+
+            // 提交：生成完整 JSON 并校验
+            var form = document.getElementById('waCfgForm');
+            var hidden = document.getElementById('waCfgContent');
+            form.addEventListener('submit', function (e) {
+                var payload = '', err = '';
+                if (!pubJson.classList.contains('d-none')) {
+                    var t = (pubRaw.value || '').trim();
+                    try {
+                        var o = JSON.parse(t);
+                        if (!o || typeof o !== 'object' || Array.isArray(o)) err = '配置必须是 JSON 对象';
+                        else { err = validateObj(o); payload = JSON.stringify(o); }
+                    } catch (ex) { err = 'JSON 不合法：' + ex.message; }
+                } else {
+                    var r = collectForm(true);
+                    if (!r.ok) err = r.err;
+                    else { err = validateObj(r.obj); payload = JSON.stringify(r.obj); }
+                }
+                if (err) { e.preventDefault(); showErr(err); return; }
+                showErr('');
+                if (!confirm('确认发布新配置版本？设备将在下一次配置轮询（≤5 分钟）后生效。')) { e.preventDefault(); return; }
+                hidden.value = payload;
+            });
+
+            // 初始化
+            pubBase = parseRaw() || defaultConfig();
+            renderPub();
+            var curBase = parseRaw();
+            if (curBase) renderCur(curBase);
+        })();
+        </script>
+    {{end}}
+
+    </div>
+    {{if and (ne .Tab `config`) (not .NeedDevice)}}
+    <div class="card-footer bg-white py-2 d-flex justify-content-between align-items-center">
+        <span class="small text-muted">共 {{.Total}} 条 · 第 {{.Page}}/{{.TotalPages}} 页</span>
+        <nav>
+            <ul class="pagination pagination-sm mb-0">
+                {{range .Pages}}
+                <li class="page-item {{if .Active}}active{{end}} {{if .Disabled}}disabled{{end}}">
+                    <a class="page-link" href="{{.URL}}">{{.Label}}</a>
+                </li>
+                {{end}}
+            </ul>
+        </nav>
+    </div>
+    {{end}}
+</div>
+
+<script>
+(function () {
+    var list = document.getElementById('waDeviceList');
+    if (!list) return;
+    var inputs = ['fDev', 'cDev', 'cfgDev', 'waSwDev'].map(function (id) { return document.getElementById(id); })
+        .filter(function (el) { return el; });
+    var swBtn = document.getElementById('waSwStatusBtn');
+    if (swBtn) {
+        swBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            var dev = (document.getElementById('waSwDev') || {}).value || '';
+            if (!dev.trim()) return;
+            window.location.href = '/wifiagent/uci-status?device_id=' + encodeURIComponent(dev.trim());
+        });
+    }
+    var timer = null;
+    inputs.forEach(function (input) {
+        input.addEventListener('input', function () {
+            var q = input.value.trim();
+            clearTimeout(timer);
+            if (q.length < 2) return;
+            timer = setTimeout(function () {
+                fetch('/wifiagent/devices/lookup?q=' + encodeURIComponent(q), {credentials: 'same-origin'})
+                    .then(function (r) { return r.ok ? r.json() : []; })
+                    .then(function (items) {
+                        list.innerHTML = '';
+                        items.forEach(function (it) {
+                            var opt = document.createElement('option');
+                            opt.value = it.device_id;
+                            if (it.last_seen) opt.label = it.last_seen;
+                            list.appendChild(opt);
+                        });
+                    })
+                    .catch(function () {});
+            }, 300);
+        });
+    });
+})();
+</script>
+{{end}}
